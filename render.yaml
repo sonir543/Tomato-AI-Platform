@@ -32,6 +32,10 @@ services:
         value: openai/gpt-oss-20b
       - key: GEMINI_MODEL
         value: gemini-3.8-flash
+      - key: GEMINI_REASONING_EFFORT
+        value: low
+      - key: TOMATO_PROVIDER_TIMEOUT_SECONDS
+        value: "45"
       - key: GEMINI_EMBEDDING_MODEL
         value: gemini-embedding-001
       - key: OPENAI_MODEL

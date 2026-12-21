@@ -147,7 +147,7 @@ def available_models():
 
 
 def _http_json(url, headers, payload, timeout=None):
-    timeout = float(os.getenv("TOMATO_PROVIDER_TIMEOUT_SECONDS", "20")) if timeout is None else timeout
+    timeout = float(os.getenv("TOMATO_PROVIDER_TIMEOUT_SECONDS", "45")) if timeout is None else timeout
     request_headers = {"User-Agent": "tomato-ai-gateway/1.1", **headers}
     try:
         response = httpx.post(url, headers=request_headers, json=payload, timeout=timeout)
@@ -258,6 +258,10 @@ def complete(provider, request):
         spec = _OPENAI_COMPAT[provider]
         payload = dict(request)
         payload["model"] = resolve_model(provider, request.get("model"))
+        if provider == "gemini" and "reasoning_effort" not in payload:
+            effort = os.getenv("GEMINI_REASONING_EFFORT", "low").strip()
+            if effort:
+                payload["reasoning_effort"] = effort
         payload["stream"] = False
         return _http_json(
             os.getenv(spec["base_url_env"], spec["default_base_url"]).rstrip("/") + "/chat/completions",
@@ -378,11 +382,15 @@ async def stream(provider, request):
         yield {**common, "choices": [], "usage": result.get("usage", {})}
         return
 
-    timeout = float(os.getenv("TOMATO_PROVIDER_TIMEOUT_SECONDS", "20"))
+    timeout = float(os.getenv("TOMATO_PROVIDER_TIMEOUT_SECONDS", "45"))
     if provider in _OPENAI_COMPAT:
         spec = _OPENAI_COMPAT[provider]
         payload = dict(request)
         payload["model"] = resolve_model(provider, request.get("model"))
+        if provider == "gemini" and "reasoning_effort" not in payload:
+            effort = os.getenv("GEMINI_REASONING_EFFORT", "low").strip()
+            if effort:
+                payload["reasoning_effort"] = effort
         payload["stream"] = True
         payload["stream_options"] = {"include_usage": True}
         url = os.getenv(spec["base_url_env"], spec["default_base_url"]).rstrip("/") + "/chat/completions"

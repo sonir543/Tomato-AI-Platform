@@ -350,7 +350,7 @@ def _jaccard(left, right):
 
 
 def _cache_key(team_id, model, policy, request):
-    stable = {key: request.get(key) for key in ("messages", "model", "temperature", "top_p")}
+    stable = {key: request.get(key) for key in ("messages", "model", "temperature", "top_p", "max_tokens")}
     stable["model"] = model
     raw = json.dumps(stable, sort_keys=True, ensure_ascii=False)
     scope = hashlib.sha256(json.dumps([model, policy, _embedding_model()]).encode("utf-8")).hexdigest()[:16]
@@ -359,7 +359,7 @@ def _cache_key(team_id, model, policy, request):
 
 
 def _cache_allowed(request):
-    allowed_fields = {"model", "messages", "temperature", "top_p", "stream"}
+    allowed_fields = {"model", "messages", "temperature", "top_p", "max_tokens", "stream"}
     temperature = request.get("temperature", 0)
     return (
         not request.get("stream")

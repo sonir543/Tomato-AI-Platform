@@ -332,7 +332,9 @@
     if(res.status===401) showLogin();
     if(!res.ok){
       const payload=body&&typeof body==='object'?(body.error??body.detail??body.message):body;
-      throw new Error(readableError(payload)||`Request failed (${res.status})`);
+      const isHtml=typeof payload==='string'&&/^\s*(<!doctype|<html)/i.test(payload);
+      const message=isHtml?`Server temporarily unavailable (HTTP ${res.status}). Please retry in a moment.`:readableError(payload);
+      throw new Error(message||`Request failed (${res.status})`);
     }
     return body;
   }

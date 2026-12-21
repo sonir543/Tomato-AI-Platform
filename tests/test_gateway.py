@@ -713,3 +713,21 @@ def test_groq_and_gemini_adapters_routing_and_embeddings(monkeypatch):
     assert embed_seen["body"]["model"] == "gemini-embedding-001"
     assert embed_seen["body"]["dimensions"] == 1536
     assert tokens == 4 and abs(vec["0"] - 0.6) < 1e-6
+
+    # Gemini defaults to low reasoning_effort for faster failover
+    gemini_seen = {}
+
+    def fake_gemini_http(_url, _headers, payload):
+        gemini_seen.update(payload)
+        return {
+            "id": "gem-1", "object": "chat.completion", "model": payload["model"],
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        }
+
+    with patch("app.providers._http_json", side_effect=fake_gemini_http):
+        providers.complete("gemini", {"model": "auto", "messages": [{"role": "user", "content": "hi"}]})
+    assert gemini_seen["reasoning_effort"] == "low"
+
+    # max_tokens is permitted for semantic caching
+    assert gateway._cache_allowed({"model": "auto", "max_tokens": 128, "messages": [{"role": "user", "content": "hi"}]}) is True
