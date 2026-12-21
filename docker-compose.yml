@@ -1,0 +1,60 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tomato
+      POSTGRES_USER: tomato
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tomato-local-password}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tomato -d tomato"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - tomato-postgres-data:/var/lib/postgresql/data
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - tomato-redis-data:/data
+  tomato:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      TOMATO_ENV: ${TOMATO_ENV:-development}
+      TOMATO_ADMIN_TOKEN: ${TOMATO_ADMIN_TOKEN:-tomato-local-admin}
+      TOMATO_DEMO_KEY: ${TOMATO_DEMO_KEY:-tomato-local-demo-key}
+      TOMATO_ENABLE_EVAL_HOOKS: ${TOMATO_ENABLE_EVAL_HOOKS:-1}
+      TOMATO_ALLOW_PUBLIC_EVAL_HOOKS: ${TOMATO_ALLOW_PUBLIC_EVAL_HOOKS:-0}
+      TOMATO_DATABASE_URL: ${TOMATO_DATABASE_URL:-postgresql://tomato:tomato-local-password@postgres:5432/tomato}
+      TOMATO_REDIS_URL: ${TOMATO_REDIS_URL:-redis://redis:6379/0}
+      TOMATO_DB_POOL_MIN: ${TOMATO_DB_POOL_MIN:-2}
+      TOMATO_DB_POOL_MAX: ${TOMATO_DB_POOL_MAX:-20}
+      TOMATO_CACHE_THRESHOLD: ${TOMATO_CACHE_THRESHOLD:-0.94}
+      TOMATO_CACHE_TTL_SECONDS: ${TOMATO_CACHE_TTL_SECONDS:-300}
+      TOMATO_CACHE_EMBEDDING_PROVIDER: ${TOMATO_CACHE_EMBEDDING_PROVIDER:-local}
+      TOMATO_PGVECTOR_DIM: ${TOMATO_PGVECTOR_DIM:-1536}
+      TOMATO_QUALITY_ORDER: ${TOMATO_QUALITY_ORDER:-anthropic,openai}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      TOMATO_EMBEDDING_PRICE_USD_PER_MILLION: ${TOMATO_EMBEDDING_PRICE_USD_PER_MILLION:-0.02}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_EMBEDDING_API_KEY: ${OPENAI_EMBEDDING_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+
+volumes:
+  tomato-postgres-data:
+  tomato-redis-data:
