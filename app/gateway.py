@@ -972,6 +972,7 @@ async def _complete_with_fallback(team, request, chaos_provider):
             failures.append((name, error))
             continue
         except providers.ProviderError as error:
+            logger.warning("Provider %s failed (status=%s): %s", name, error.status_code, str(error)[:180])
             failures.append((name, error))
             if error.status_code < 500 and error.status_code not in (408, 429):
                 raise GatewayError("Provider rejected the request", error.status_code, "provider_error")
@@ -1196,6 +1197,7 @@ async def _open_stream_with_fallback(team, request, chaos_provider):
         except _CircuitOpen as error:
             failures.append((name, error))
         except providers.ProviderError as error:
+            logger.warning("Provider %s failed (status=%s): %s", name, error.status_code, str(error)[:180])
             failures.append((name, error))
             if error.status_code < 500 and error.status_code not in (408, 429):
                 raise GatewayError("Provider rejected the request", error.status_code, "provider_error") from error

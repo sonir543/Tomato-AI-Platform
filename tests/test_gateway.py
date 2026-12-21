@@ -665,7 +665,7 @@ def test_groq_and_gemini_adapters_routing_and_embeddings(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "groq-test-key")
     monkeypatch.setenv("GEMINI_API_KEY", "gemini-test-key")
     monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-20b")
-    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.8-flash")
     monkeypatch.setenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
     monkeypatch.setenv("TOMATO_PGVECTOR_DIM", "1536")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -674,7 +674,7 @@ def test_groq_and_gemini_adapters_routing_and_embeddings(monkeypatch):
     names = providers.available_providers()
     assert "groq" in names and "gemini" in names
     assert providers.resolve_model("groq", "auto") == "openai/gpt-oss-20b"
-    assert providers.resolve_model("gemini", "unknown-alias") == "gemini-2.5-flash"
+    assert providers.resolve_model("gemini", "unknown-alias") == "gemini-3.8-flash"
     assert gateway._provider_order("fastest", {"messages": []})[:2] == ["groq", "gemini"]
 
     captured = {}

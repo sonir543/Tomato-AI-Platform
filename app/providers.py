@@ -35,7 +35,7 @@ _OPENAI_COMPAT = {
         "base_url_env": "GEMINI_BASE_URL",
         "default_base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model_env": "GEMINI_MODEL",
-        "default_model": "gemini-2.5-flash",
+        "default_model": "gemini-3.8-flash",
         "prefixes": ("gemini-",),
     },
 }
@@ -148,17 +148,19 @@ def available_models():
 
 def _http_json(url, headers, payload, timeout=None):
     timeout = float(os.getenv("TOMATO_PROVIDER_TIMEOUT_SECONDS", "20")) if timeout is None else timeout
-    request = urllib.request.Request(
-        url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
-    )
+    request_headers = {"User-Agent": "tomato-ai-gateway/1.1", **headers}
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", errors="replace")[:500]
-        raise ProviderError(detail or "Provider request failed", error.code) from error
-    except (TimeoutError, urllib.error.URLError) as error:
-        raise ProviderError("Provider timed out or is unavailable", 504) from error
+        response = httpx.post(url, headers=request_headers, json=payload, timeout=timeout)
+        if response.is_error:
+            detail = (response.text or "")[:500]
+            raise ProviderError(detail or "Provider request failed", response.status_code)
+        return response.json()
+    except ProviderError:
+        raise
+    except httpx.TimeoutException as error:
+        raise ProviderError("Provider timed out", 504) from error
+    except (httpx.HTTPError, ValueError) as error:
+        raise ProviderError("Provider is unavailable or returned invalid JSON", 502) from error
 
 
 def _mock_response(request, provider_name):
