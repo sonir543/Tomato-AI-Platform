@@ -58,7 +58,15 @@ PII_REDACTIONS = 0
 BLOCKED_REQUESTS = 0
 SCHEMA_REPAIRS = 0
 POLICIES = ("cheapest", "fastest", "quality", "ab")
-PRICES_USD = {"openai": (0.15, 0.60), "anthropic": (0.80, 4.00), "mock": (0.05, 0.10), "mock-backup": (0.05, 0.10)}
+REAL_PROVIDERS = ("openai", "anthropic", "groq", "gemini")
+PRICES_USD = {
+    "openai": (0.15, 0.60),
+    "anthropic": (0.80, 4.00),
+    "groq": (0.05, 0.10),
+    "gemini": (0.075, 0.30),
+    "mock": (0.05, 0.10),
+    "mock-backup": (0.05, 0.10),
+}
 
 
 class GatewayError(Exception):
@@ -231,13 +239,19 @@ def _embedding(text):
 
 
 def _embedding_provider():
-    default = "openai" if os.getenv("TOMATO_ENV", "development").lower() == "production" else "local"
+    if os.getenv("TOMATO_ENV", "development").lower() == "production":
+        default = "gemini" if os.getenv("GEMINI_API_KEY") and not os.getenv("OPENAI_API_KEY") else "openai"
+    else:
+        default = "local"
     return os.getenv("TOMATO_CACHE_EMBEDDING_PROVIDER", default).strip().lower()
 
 
 def _embedding_model():
-    if _embedding_provider() == "openai":
+    provider = _embedding_provider()
+    if provider == "openai":
         return "openai:" + os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
+    if provider == "gemini":
+        return "gemini:" + os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
     return "local:hash-trigram-v1"
 
 
@@ -245,7 +259,7 @@ async def _cache_embedding(team_id, text):
     provider = _embedding_provider()
     if provider == "local":
         return _embedding(text), 0, 0.0
-    if provider != "openai":
+    if provider not in ("openai", "gemini"):
         raise GatewayError("Unsupported semantic-cache embedding provider", 503, "embedding_provider_error")
 
     cache_id = hashlib.sha256(
@@ -264,7 +278,7 @@ async def _cache_embedding(team_id, text):
     if not allowed:
         raise GatewayError("Team budget would be exceeded by semantic-cache embedding", 429, "budget_exceeded")
     try:
-        vector, tokens = await providers.embed(text)
+        vector, tokens = await (providers.embed(text) if provider == "openai" else providers.embed(text, provider))
     except providers.ProviderError as error:
         await asyncio.to_thread(db.settle_budget, team_id, estimated_cost, estimated_tokens, 0, 0)
         logger.warning(
@@ -568,23 +582,23 @@ def _log_cache_write_error(task):
 
 def _provider_order(policy, request):
     ready = providers.available_providers()
-    real = [name for name in ready if name in ("openai", "anthropic")]
+    real = [name for name in ready if name in REAL_PROVIDERS]
     mocks = [name for name in ("mock", "mock-backup") if name in ready]
     if not real:
         ordered = list(mocks)
         if policy == "fastest" and any(name in _provider_latency_ms for name in ordered):
             ordered.sort(key=lambda name: (_provider_latency_ms.get(name, float("inf")), mocks.index(name)))
     else:
-        quality_env = [name.strip() for name in os.getenv("TOMATO_QUALITY_ORDER", "anthropic,openai").split(",") if name.strip()]
+        quality_env = [name.strip() for name in os.getenv("TOMATO_QUALITY_ORDER", "anthropic,openai,gemini,groq").split(",") if name.strip()]
         cheapest_order = sorted(
-            ("openai", "anthropic"),
+            REAL_PROVIDERS,
             key=lambda name: sum(PRICES_USD.get(name, (1.0, 1.0))),
         )
         defaults = {
             "cheapest": cheapest_order,
-            "fastest": ["anthropic", "openai"],
-            "quality": quality_env or ["anthropic", "openai"],
-            "ab": ["openai", "anthropic"],
+            "fastest": ["groq", "gemini", "anthropic", "openai"],
+            "quality": quality_env or ["anthropic", "openai", "gemini", "groq"],
+            "ab": list(REAL_PROVIDERS),
         }.get(policy, cheapest_order)
         ordered = [name for name in defaults if name in real]
         for fallback_real in real:

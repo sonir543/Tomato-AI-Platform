@@ -13,7 +13,7 @@ services:
       - key: TOMATO_ALLOW_PUBLIC_EVAL_HOOKS
         value: "1"
       - key: TOMATO_CACHE_EMBEDDING_PROVIDER
-        value: openai
+        value: gemini
       - key: TOMATO_PGVECTOR_DIM
         value: "1536"
       - key: TOMATO_CACHE_THRESHOLD
@@ -28,6 +28,12 @@ services:
         value: "1"
       - key: TOMATO_DB_POOL_MAX
         value: "10"
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: GEMINI_EMBEDDING_MODEL
+        value: gemini-embedding-001
       - key: OPENAI_MODEL
         value: gpt-4o-mini
       - key: ANTHROPIC_MODEL
@@ -41,7 +47,7 @@ services:
         sync: false
       - key: TOMATO_DEMO_KEY
         sync: false
-      - key: OPENAI_API_KEY
+      - key: GROQ_API_KEY
         sync: false
-      - key: ANTHROPIC_API_KEY
+      - key: GEMINI_API_KEY
         sync: false

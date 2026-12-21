@@ -62,11 +62,17 @@ def _production_guard():
         raise RuntimeError("TOMATO_DATABASE_URL must point to PostgreSQL in production")
     if not os.getenv("TOMATO_REDIS_URL"):
         raise RuntimeError("TOMATO_REDIS_URL is required in production")
-    configured_providers = sum(bool(os.getenv(name)) for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"))
+    configured_providers = sum(
+        bool(os.getenv(name))
+        for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY")
+    )
     if configured_providers < 2:
-        raise RuntimeError("Both OPENAI_API_KEY and ANTHROPIC_API_KEY are required in production")
-    if gateway._embedding_provider() != "openai":
-        raise RuntimeError("Production semantic caching requires OpenAI model embeddings")
+        raise RuntimeError(
+            "At least 2 real provider keys are required in production "
+            "(any pair from OPENAI_API_KEY, ANTHROPIC_API_KEY, GROQ_API_KEY, GEMINI_API_KEY)"
+        )
+    if gateway._embedding_provider() not in ("openai", "gemini"):
+        raise RuntimeError("Production semantic caching requires openai or gemini model embeddings")
     if hooks_enabled() and os.getenv("TOMATO_ALLOW_PUBLIC_EVAL_HOOKS", "0").lower() not in ("1", "true", "yes"):
         raise RuntimeError(
             "Public eval hooks are refused in production. Set TOMATO_ENABLE_EVAL_HOOKS=0, "
@@ -924,7 +930,7 @@ async def _run_eval(run_id, prompt_name, dataset, dataset_name, grading_mode="su
             {"version": 2, "content": "You are a concise Tomato support assistant. Explain the next action."},
         ]
     provider_names = providers.available_providers()
-    model_names = [name for name in ("openai", "anthropic") if name in provider_names]
+    model_names = [name for name in gateway.REAL_PROVIDERS if name in provider_names]
     model_names.extend(name for name in ("mock", "mock-backup") if name in provider_names)
     model_names = model_names[:2]
     judge_model = model_names[0] if model_names else "mock"

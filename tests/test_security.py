@@ -462,14 +462,23 @@ def test_production_requires_secrets_and_two_real_providers(monkeypatch):
     assert main._production_guard() is None
 
     monkeypatch.delenv("ANTHROPIC_API_KEY")
-    with pytest.raises(RuntimeError, match="Both OPENAI_API_KEY and ANTHROPIC_API_KEY"):
+    with pytest.raises(RuntimeError, match="At least 2 real provider keys"):
         main._production_guard()
+
+    # Groq + Gemini with Gemini embeddings satisfy production requirements
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test-key")
+    monkeypatch.setenv("TOMATO_CACHE_EMBEDDING_PROVIDER", "gemini")
+    assert main._production_guard() is None
 
 
 def test_production_routing_never_falls_back_to_mock(monkeypatch):
     monkeypatch.setenv("TOMATO_ENV", "production")
     monkeypatch.setenv("OPENAI_API_KEY", "openai-test-key")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-test-key")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("TOMATO_MOCK_FALLBACK", raising=False)
     ordered = gateway._provider_order("cheapest", {"messages": []})
     assert ordered == ["openai", "anthropic"]

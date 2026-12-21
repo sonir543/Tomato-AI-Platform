@@ -654,3 +654,59 @@ def test_normalize_redis_url_handles_cli_copy_and_rejects_rest():
     assert gateway._normalize_redis_url("") == ""
     with pytest.raises(ValueError, match="NOT the https:// REST URL"):
         gateway._normalize_redis_url("https://my-db.upstash.io")
+
+
+def test_groq_and_gemini_adapters_routing_and_embeddings(monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test-key")
+    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
+    monkeypatch.setenv("TOMATO_PGVECTOR_DIM", "1536")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    names = providers.available_providers()
+    assert "groq" in names and "gemini" in names
+    assert providers.resolve_model("groq", "auto") == "openai/gpt-oss-20b"
+    assert providers.resolve_model("gemini", "unknown-alias") == "gemini-2.5-flash"
+    assert gateway._provider_order("fastest", {"messages": []})[:2] == ["groq", "gemini"]
+
+    captured = {}
+
+    def fake_http(url, headers, payload):
+        captured["url"] = url
+        captured["auth"] = headers["Authorization"]
+        captured["model"] = payload["model"]
+        return {
+            "id": "groq-1", "object": "chat.completion", "model": payload["model"],
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3},
+        }
+
+    with patch("app.providers._http_json", side_effect=fake_http):
+        res = providers.complete("groq", {"model": "auto", "messages": [{"role": "user", "content": "hi"}]})
+    assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert captured["auth"] == "Bearer groq-test-key"
+    assert captured["model"] == "openai/gpt-oss-20b"
+    assert res["choices"][0]["message"]["content"] == "hi"
+
+    embed_seen = {}
+
+    def embed_handler(request):
+        embed_seen["url"] = str(request.url)
+        embed_seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"data": [{"embedding": [0.6, 0.8]}], "usage": {"prompt_tokens": 4}})
+
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        providers.httpx, "AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(embed_handler), **kwargs),
+    )
+    vec, tokens = asyncio.run(providers.embed("hello", "gemini"))
+    assert embed_seen["url"] == "https://generativelanguage.googleapis.com/v1beta/openai/embeddings"
+    assert embed_seen["body"]["model"] == "gemini-embedding-001"
+    assert embed_seen["body"]["dimensions"] == 1536
+    assert tokens == 4 and abs(vec["0"] - 0.6) < 1e-6

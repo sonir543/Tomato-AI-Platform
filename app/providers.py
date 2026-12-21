@@ -13,19 +13,60 @@ class ProviderError(Exception):
         self.status_code = status_code
 
 
-async def embed(text):
-    api_key = os.getenv("OPENAI_EMBEDDING_API_KEY") or os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        raise ProviderError("Embedding provider credentials are not configured", 503)
-    model = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
-    url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/") + "/embeddings"
+_OPENAI_COMPAT = {
+    "openai": {
+        "key_env": "OPENAI_API_KEY",
+        "base_url_env": "OPENAI_BASE_URL",
+        "default_base_url": "https://api.openai.com/v1",
+        "model_env": "OPENAI_MODEL",
+        "default_model": "gpt-4o-mini",
+        "prefixes": ("gpt-", "o1", "o3", "o4", "chatgpt-"),
+    },
+    "groq": {
+        "key_env": "GROQ_API_KEY",
+        "base_url_env": "GROQ_BASE_URL",
+        "default_base_url": "https://api.groq.com/openai/v1",
+        "model_env": "GROQ_MODEL",
+        "default_model": "openai/gpt-oss-20b",
+        "prefixes": ("openai/gpt-oss-", "llama-", "qwen/", "mixtral-", "gemma"),
+    },
+    "gemini": {
+        "key_env": "GEMINI_API_KEY",
+        "base_url_env": "GEMINI_BASE_URL",
+        "default_base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "model_env": "GEMINI_MODEL",
+        "default_model": "gemini-2.5-flash",
+        "prefixes": ("gemini-",),
+    },
+}
+
+
+async def embed(text, provider=None):
+    chosen = (provider or ("gemini" if os.getenv("GEMINI_API_KEY") and not (os.getenv("OPENAI_EMBEDDING_API_KEY") or os.getenv("OPENAI_API_KEY")) else "openai")).lower()
+    if chosen == "gemini":
+        api_key = os.getenv("GEMINI_EMBEDDING_API_KEY") or os.getenv("GEMINI_API_KEY")
+        if not api_key:
+            raise ProviderError("Gemini embedding provider credentials are not configured", 503)
+        model = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
+        url = os.getenv("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/") + "/embeddings"
+        payload = {"model": model, "input": text}
+        dim = os.getenv("TOMATO_PGVECTOR_DIM")
+        if dim and dim.isdigit():
+            payload["dimensions"] = int(dim)
+    else:
+        api_key = os.getenv("OPENAI_EMBEDDING_API_KEY") or os.getenv("OPENAI_API_KEY")
+        if not api_key:
+            raise ProviderError("Embedding provider credentials are not configured", 503)
+        model = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
+        url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/") + "/embeddings"
+        payload = {"model": model, "input": text, "encoding_format": "float"}
     timeout = float(os.getenv("TOMATO_PROVIDER_TIMEOUT_SECONDS", "20"))
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
                 url,
                 headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
-                json={"model": model, "input": text, "encoding_format": "float"},
+                json=payload,
             )
         if response.is_error:
             raise ProviderError("Embedding provider rejected the request", response.status_code)
@@ -66,20 +107,24 @@ def available_providers():
         names.append("openai")
     if os.getenv("ANTHROPIC_API_KEY"):
         names.append("anthropic")
+    if os.getenv("GROQ_API_KEY"):
+        names.append("groq")
+    if os.getenv("GEMINI_API_KEY"):
+        names.append("gemini")
     names.extend(["mock", "mock-backup"])
     return names
 
 
-_OPENAI_MODEL_PREFIXES = ("gpt-", "o1", "o3", "o4", "chatgpt-")
 _ANTHROPIC_MODEL_PREFIXES = ("claude-",)
 
 
 def resolve_model(provider, requested_model):
     """Map 'auto' and unknown model names to the provider's configured default model."""
     model = str(requested_model or "auto").strip()
-    if provider == "openai":
-        default = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
-        if not model or model == "auto" or not model.lower().startswith(_OPENAI_MODEL_PREFIXES):
+    if provider in _OPENAI_COMPAT:
+        spec = _OPENAI_COMPAT[provider]
+        default = os.getenv(spec["model_env"], spec["default_model"])
+        if not model or model == "auto" or not model.lower().startswith(spec["prefixes"]):
             return default
         return model
     if provider == "anthropic":
@@ -92,8 +137,9 @@ def resolve_model(provider, requested_model):
 
 def available_models():
     models = [{"id": "auto", "object": "model", "owned_by": "tomato"}]
-    if os.getenv("OPENAI_API_KEY"):
-        models.append({"id": os.getenv("OPENAI_MODEL", "gpt-4o-mini"), "object": "model", "owned_by": "openai"})
+    for name, spec in _OPENAI_COMPAT.items():
+        if os.getenv(spec["key_env"]):
+            models.append({"id": os.getenv(spec["model_env"], spec["default_model"]), "object": "model", "owned_by": name})
     if os.getenv("ANTHROPIC_API_KEY"):
         models.append({"id": os.getenv("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"), "object": "model", "owned_by": "anthropic"})
     models.append({"id": "tomato-mock", "object": "model", "owned_by": "tomato"})
@@ -206,13 +252,14 @@ def _mock_response(request, provider_name):
 def complete(provider, request):
     if provider.startswith("mock"):
         return _mock_response(request, provider)
-    if provider == "openai":
+    if provider in _OPENAI_COMPAT:
+        spec = _OPENAI_COMPAT[provider]
         payload = dict(request)
-        payload["model"] = resolve_model("openai", request.get("model"))
+        payload["model"] = resolve_model(provider, request.get("model"))
         payload["stream"] = False
         return _http_json(
-            os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/") + "/chat/completions",
-            {"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"], "Content-Type": "application/json"},
+            os.getenv(spec["base_url_env"], spec["default_base_url"]).rstrip("/") + "/chat/completions",
+            {"Authorization": "Bearer " + os.environ[spec["key_env"]], "Content-Type": "application/json"},
             payload,
         )
     if provider == "anthropic":
@@ -330,13 +377,14 @@ async def stream(provider, request):
         return
 
     timeout = float(os.getenv("TOMATO_PROVIDER_TIMEOUT_SECONDS", "20"))
-    if provider == "openai":
+    if provider in _OPENAI_COMPAT:
+        spec = _OPENAI_COMPAT[provider]
         payload = dict(request)
-        payload["model"] = resolve_model("openai", request.get("model"))
+        payload["model"] = resolve_model(provider, request.get("model"))
         payload["stream"] = True
         payload["stream_options"] = {"include_usage": True}
-        url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/") + "/chat/completions"
-        headers = {"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"], "Content-Type": "application/json"}
+        url = os.getenv(spec["base_url_env"], spec["default_base_url"]).rstrip("/") + "/chat/completions"
+        headers = {"Authorization": "Bearer " + os.environ[spec["key_env"]], "Content-Type": "application/json"}
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 async with client.stream("POST", url, headers=headers, json=payload) as response:
