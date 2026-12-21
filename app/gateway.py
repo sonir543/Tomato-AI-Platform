@@ -73,9 +73,29 @@ class _CircuitOpen(providers.ProviderError):
     pass
 
 
+def _normalize_redis_url(raw_url):
+    url = (raw_url or "").strip().strip('"').strip("'")
+    if not url:
+        return ""
+    uses_tls_flag = "--tls" in url
+    if "redis://" in url or "rediss://" in url or "unix://" in url:
+        for scheme in ("rediss://", "redis://", "unix://"):
+            idx = url.find(scheme)
+            if idx > 0:
+                url = url[idx:].split()[0].strip('"').strip("'")
+                break
+        if uses_tls_flag and url.startswith("redis://"):
+            url = "rediss://" + url[len("redis://"):]
+        return url
+    raise ValueError(
+        "TOMATO_REDIS_URL must start with redis://, rediss://, or unix:// "
+        "(in Upstash, copy the Redis URL from Connect -> Python/Node, NOT the https:// REST URL)"
+    )
+
+
 async def initialize_runtime():
     global _redis
-    redis_url = os.getenv("TOMATO_REDIS_URL")
+    redis_url = _normalize_redis_url(os.getenv("TOMATO_REDIS_URL"))
     if not redis_url:
         return False
     from redis.asyncio import Redis
@@ -92,7 +112,7 @@ async def initialize_runtime():
 
 
 def create_worker_redis(block_ms):
-    redis_url = os.getenv("TOMATO_REDIS_URL")
+    redis_url = _normalize_redis_url(os.getenv("TOMATO_REDIS_URL"))
     if not redis_url:
         return _redis
     from redis.asyncio import Redis

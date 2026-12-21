@@ -641,3 +641,16 @@ def test_redis_trace_queue_throttles_autoclaim_and_closes_worker_client():
     assert calls["autoclaim"] == 1
     assert calls["xreadgroup"] == [25000, 25000]
     assert calls["closed"] is True
+
+
+def test_normalize_redis_url_handles_cli_copy_and_rejects_rest():
+    import pytest
+
+    assert gateway._normalize_redis_url('"rediss://default:pw@host:6379"') == "rediss://default:pw@host:6379"
+    assert (
+        gateway._normalize_redis_url("redis-cli --tls -u redis://default:pw@host:6379")
+        == "rediss://default:pw@host:6379"
+    )
+    assert gateway._normalize_redis_url("") == ""
+    with pytest.raises(ValueError, match="NOT the https:// REST URL"):
+        gateway._normalize_redis_url("https://my-db.upstash.io")

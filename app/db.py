@@ -73,7 +73,13 @@ class _PooledPostgresConnection:
         self._connection.rollback()
 
     def close(self):
-        self._pool.putconn(self._connection)
+        try:
+            # Close read-only implicit transactions cleanly before returning to pool.
+            info = getattr(self._connection, "info", None)
+            if info is not None and getattr(info, "transaction_status", 0) != 0:
+                self._connection.rollback()
+        finally:
+            self._pool.putconn(self._connection)
 
 
 def _get_postgres_pool():
