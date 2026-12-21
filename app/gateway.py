@@ -83,12 +83,28 @@ async def initialize_runtime():
     _redis = Redis.from_url(
         redis_url,
         decode_responses=True,
-        socket_connect_timeout=2,
-        socket_timeout=2,
-        health_check_interval=30,
+        socket_connect_timeout=5,
+        socket_timeout=5,
+        health_check_interval=60,
     )
     await _redis.ping()
     return True
+
+
+def create_worker_redis(block_ms):
+    redis_url = os.getenv("TOMATO_REDIS_URL")
+    if not redis_url:
+        return _redis
+    from redis.asyncio import Redis
+
+    timeout = max(10.0, (block_ms / 1000.0) + 10.0)
+    return Redis.from_url(
+        redis_url,
+        decode_responses=True,
+        socket_connect_timeout=5,
+        socket_timeout=timeout,
+        health_check_interval=60,
+    )
 
 
 async def close_runtime():

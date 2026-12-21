@@ -602,3 +602,42 @@ def test_expanded_mcp_tools(client):
         })
         assert resp.status_code == 200
         assert resp.json()["result"]["isError"] is False
+
+
+def test_redis_trace_queue_throttles_autoclaim_and_closes_worker_client():
+    from app.trace_queue import RedisTraceQueue
+
+    calls = {"autoclaim": 0, "xreadgroup": [], "closed": False}
+
+    class FakeWorkerRedis:
+        async def xautoclaim(self, *_args, **_kwargs):
+            calls["autoclaim"] += 1
+            return ("0-0", [])
+
+        async def xreadgroup(self, _group, _consumer, _streams, count=32, block=5000):
+            calls["xreadgroup"].append(block)
+            if len(calls["xreadgroup"]) >= 2:
+                raise asyncio.CancelledError()
+            return []
+
+        async def aclose(self):
+            calls["closed"] = True
+
+    queue = RedisTraceQueue(
+        object(),
+        worker_redis=FakeWorkerRedis(),
+        block_ms=25000,
+        claim_interval_seconds=300,
+    )
+
+    async def run_once():
+        try:
+            await queue.run(lambda _item: None)
+        except asyncio.CancelledError:
+            pass
+        await queue.close()
+
+    asyncio.run(run_once())
+    assert calls["autoclaim"] == 1
+    assert calls["xreadgroup"] == [25000, 25000]
+    assert calls["closed"] is True

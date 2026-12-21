@@ -1,0 +1,47 @@
+services:
+  - type: web
+    name: tomato-ai-platform
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: TOMATO_ENV
+        value: production
+      - key: TOMATO_ENABLE_EVAL_HOOKS
+        value: "1"
+      - key: TOMATO_ALLOW_PUBLIC_EVAL_HOOKS
+        value: "1"
+      - key: TOMATO_CACHE_EMBEDDING_PROVIDER
+        value: openai
+      - key: TOMATO_PGVECTOR_DIM
+        value: "1536"
+      - key: TOMATO_CACHE_THRESHOLD
+        value: "0.94"
+      - key: TOMATO_CACHE_TTL_SECONDS
+        value: "300"
+      - key: TOMATO_TRACE_BLOCK_MS
+        value: "25000"
+      - key: TOMATO_TRACE_CLAIM_INTERVAL_SECONDS
+        value: "300"
+      - key: TOMATO_DB_POOL_MIN
+        value: "1"
+      - key: TOMATO_DB_POOL_MAX
+        value: "10"
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+      - key: ANTHROPIC_MODEL
+        value: claude-3-5-haiku-latest
+      # Secret / external connection variables (enter in Render dashboard, never commit!)
+      - key: TOMATO_DATABASE_URL
+        sync: false
+      - key: TOMATO_REDIS_URL
+        sync: false
+      - key: TOMATO_ADMIN_TOKEN
+        sync: false
+      - key: TOMATO_DEMO_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false

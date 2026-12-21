@@ -137,8 +137,15 @@ async def lifespan(app):
     _ensure_demo_team()
     gateway.load_cache_from_db()
     if await gateway.initialize_runtime():
+        block_ms = int(os.getenv("TOMATO_TRACE_BLOCK_MS", "5000"))
+        claim_interval = float(os.getenv("TOMATO_TRACE_CLAIM_INTERVAL_SECONDS", "60"))
         app.state.trace_queue = RedisTraceQueue(
-            gateway.redis_client(), maxsize=TRACE_QUEUE_SIZE, on_drop=gateway.record_trace_drop
+            gateway.redis_client(),
+            maxsize=TRACE_QUEUE_SIZE,
+            on_drop=gateway.record_trace_drop,
+            worker_redis=gateway.create_worker_redis(block_ms),
+            block_ms=block_ms,
+            claim_interval_seconds=claim_interval,
         )
         await app.state.trace_queue.initialize()
     else:
@@ -158,6 +165,8 @@ async def lifespan(app):
         await app.state.trace_worker
     except asyncio.CancelledError:
         pass
+    if isinstance(app.state.trace_queue, RedisTraceQueue):
+        await app.state.trace_queue.close()
     await gateway.close_runtime()
     await asyncio.to_thread(db.close_pool)
 
