@@ -93,6 +93,8 @@ def _get_postgres_pool():
                 conninfo=DATABASE_URL,
                 min_size=int(os.getenv("TOMATO_DB_POOL_MIN", "2")),
                 max_size=int(os.getenv("TOMATO_DB_POOL_MAX", "20")),
+                max_idle=120,
+                check=ConnectionPool.check_connection,
                 kwargs={"row_factory": dict_row},
                 open=False,
             )
