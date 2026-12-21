@@ -82,22 +82,41 @@ class _CircuitOpen(providers.ProviderError):
 
 
 def _normalize_redis_url(raw_url):
-    url = (raw_url or "").strip().strip('"').strip("'")
+    url = (raw_url or "").strip().strip('"').strip("'").rstrip(";,")
     if not url:
         return ""
     uses_tls_flag = "--tls" in url
     if "redis://" in url or "rediss://" in url or "unix://" in url:
         for scheme in ("rediss://", "redis://", "unix://"):
             idx = url.find(scheme)
-            if idx > 0:
-                url = url[idx:].split()[0].strip('"').strip("'")
+            if idx >= 0:
+                url = url[idx:].split()[0].strip('"').strip("'").rstrip(";,")
                 break
         if uses_tls_flag and url.startswith("redis://"):
             url = "rediss://" + url[len("redis://"):]
+        from urllib.parse import urlsplit
+
+        parsed = urlsplit(url)
+        password = parsed.password or ""
+        if "****" in password or "..." in password:
+            raise ValueError(
+                "TOMATO_REDIS_URL contains masked placeholder characters (**** or ...). "
+                "Click the Copy icon in Upstash -> Connect -> Python to copy the real URL."
+            )
         return url
     raise ValueError(
         "TOMATO_REDIS_URL must start with redis://, rediss://, or unix:// "
         "(in Upstash, copy the Redis URL from Connect -> Python/Node, NOT the https:// REST URL)"
+    )
+
+
+def _describe_redis_target(redis_url):
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(redis_url)
+    return (
+        f"scheme={parsed.scheme} host={parsed.hostname} port={parsed.port} "
+        f"user={parsed.username!r} password_len={len(parsed.password or '')}"
     )
 
 
@@ -107,6 +126,7 @@ async def initialize_runtime():
     if not redis_url:
         return False
     from redis.asyncio import Redis
+    from redis.exceptions import AuthenticationError
 
     _redis = Redis.from_url(
         redis_url,
@@ -115,7 +135,17 @@ async def initialize_runtime():
         socket_timeout=5,
         health_check_interval=60,
     )
-    await _redis.ping()
+    try:
+        await _redis.ping()
+    except AuthenticationError as error:
+        target = _describe_redis_target(redis_url)
+        await _redis.aclose()
+        _redis = None
+        raise RuntimeError(
+            f"Upstash/Redis rejected TOMATO_REDIS_URL ({target}). "
+            "Copy the fresh full rediss://default:<password>@<host>:6379 URL from Upstash -> Connect -> Python "
+            "into Render -> Environment -> TOMATO_REDIS_URL (check for typos, old password, or masked ****)."
+        ) from error
     return True
 
 

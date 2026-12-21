@@ -652,6 +652,9 @@ def test_normalize_redis_url_handles_cli_copy_and_rejects_rest():
         == "rediss://default:pw@host:6379"
     )
     assert gateway._normalize_redis_url("") == ""
+    assert gateway._normalize_redis_url('rediss://default:pw@host:6379",') == "rediss://default:pw@host:6379"
+    with pytest.raises(ValueError, match="masked placeholder"):
+        gateway._normalize_redis_url("rediss://default:****@host:6379")
     with pytest.raises(ValueError, match="NOT the https:// REST URL"):
         gateway._normalize_redis_url("https://my-db.upstash.io")
 
