@@ -665,7 +665,7 @@ def test_groq_and_gemini_adapters_routing_and_embeddings(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "groq-test-key")
     monkeypatch.setenv("GEMINI_API_KEY", "gemini-test-key")
     monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-20b")
-    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.8-flash")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
     monkeypatch.setenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
     monkeypatch.setenv("TOMATO_PGVECTOR_DIM", "1536")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -674,7 +674,7 @@ def test_groq_and_gemini_adapters_routing_and_embeddings(monkeypatch):
     names = providers.available_providers()
     assert "groq" in names and "gemini" in names
     assert providers.resolve_model("groq", "auto") == "openai/gpt-oss-20b"
-    assert providers.resolve_model("gemini", "unknown-alias") == "gemini-3.8-flash"
+    assert providers.resolve_model("gemini", "unknown-alias") == "gemini-3.1-flash-lite"
     assert gateway._provider_order("fastest", {"messages": []})[:2] == ["groq", "gemini"]
 
     captured = {}
@@ -714,7 +714,7 @@ def test_groq_and_gemini_adapters_routing_and_embeddings(monkeypatch):
     assert embed_seen["body"]["dimensions"] == 1536
     assert tokens == 4 and abs(vec["0"] - 0.6) < 1e-6
 
-    # Gemini defaults to low reasoning_effort for faster failover
+    # Gemini defaults to minimal reasoning_effort for fast failover
     gemini_seen = {}
 
     def fake_gemini_http(_url, _headers, payload):
@@ -727,7 +727,7 @@ def test_groq_and_gemini_adapters_routing_and_embeddings(monkeypatch):
 
     with patch("app.providers._http_json", side_effect=fake_gemini_http):
         providers.complete("gemini", {"model": "auto", "messages": [{"role": "user", "content": "hi"}]})
-    assert gemini_seen["reasoning_effort"] == "low"
+    assert gemini_seen["reasoning_effort"] == "minimal"
 
     # max_tokens is permitted for semantic caching
     assert gateway._cache_allowed({"model": "auto", "max_tokens": 128, "messages": [{"role": "user", "content": "hi"}]}) is True

@@ -35,7 +35,7 @@ _OPENAI_COMPAT = {
         "base_url_env": "GEMINI_BASE_URL",
         "default_base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model_env": "GEMINI_MODEL",
-        "default_model": "gemini-3.8-flash",
+        "default_model": "gemini-3.1-flash-lite",
         "prefixes": ("gemini-",),
     },
 }
@@ -259,7 +259,7 @@ def complete(provider, request):
         payload = dict(request)
         payload["model"] = resolve_model(provider, request.get("model"))
         if provider == "gemini" and "reasoning_effort" not in payload:
-            effort = os.getenv("GEMINI_REASONING_EFFORT", "low").strip()
+            effort = os.getenv("GEMINI_REASONING_EFFORT", "minimal").strip()
             if effort:
                 payload["reasoning_effort"] = effort
         payload["stream"] = False
@@ -388,7 +388,7 @@ async def stream(provider, request):
         payload = dict(request)
         payload["model"] = resolve_model(provider, request.get("model"))
         if provider == "gemini" and "reasoning_effort" not in payload:
-            effort = os.getenv("GEMINI_REASONING_EFFORT", "low").strip()
+            effort = os.getenv("GEMINI_REASONING_EFFORT", "minimal").strip()
             if effort:
                 payload["reasoning_effort"] = effort
         payload["stream"] = True

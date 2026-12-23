@@ -31,9 +31,9 @@ services:
       - key: GROQ_MODEL
         value: openai/gpt-oss-20b
       - key: GEMINI_MODEL
-        value: gemini-3.8-flash
+        value: gemini-3.1-flash-lite
       - key: GEMINI_REASONING_EFFORT
-        value: low
+        value: minimal
       - key: TOMATO_PROVIDER_TIMEOUT_SECONDS
         value: "45"
       - key: GEMINI_EMBEDDING_MODEL
